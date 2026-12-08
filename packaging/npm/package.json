@@ -1,0 +1,26 @@
+{
+  "name": "afterfold",
+  "version": "0.0.0",
+  "description": "Context you can verify. An open-source context reliability layer for AI coding agents. Not released yet: this version only reserves the name.",
+  "keywords": [
+    "ai",
+    "coding-agent",
+    "context",
+    "compaction",
+    "claude-code",
+    "pi"
+  ],
+  "homepage": "https://github.com/afterfold/afterfold#readme",
+  "bugs": {
+    "url": "https://github.com/afterfold/afterfold/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/afterfold/afterfold.git",
+    "directory": "packaging/npm"
+  },
+  "license": "Apache-2.0",
+  "files": [
+    "README.md"
+  ]
+}

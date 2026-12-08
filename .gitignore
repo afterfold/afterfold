@@ -1,0 +1,19 @@
+# Build output
+/afterfold
+/bin/
+/dist/
+
+# Go
+*.test
+*.out
+coverage.*
+
+# Node (Pi adapter, npm packaging)
+node_modules/
+*.tgz
+
+# Local afterfold data and editor/OS files
+.afterfold/
+.DS_Store
+.idea/
+.vscode/
