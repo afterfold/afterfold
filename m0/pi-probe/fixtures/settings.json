@@ -1,0 +1,6 @@
+{
+  "defaultProvider": "stub",
+  "defaultModel": "stub-model",
+  "quietStartup": true,
+  "compaction": { "enabled": true, "reserveTokens": 4000, "keepRecentTokens": 20 }
+}
