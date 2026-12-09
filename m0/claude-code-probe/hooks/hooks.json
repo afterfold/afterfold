@@ -1,0 +1,15 @@
+{
+  "description": "afterfold M0 probe: log each hook's stdin payload with a timestamp",
+  "hooks": {
+    "SessionStart": [
+      { "matcher": "compact", "hooks": [ { "type": "command", "command": "${CLAUDE_PLUGIN_ROOT}/hooks/probe.sh SessionStart", "timeout": 30 } ] },
+      { "matcher": "startup|resume|clear|fork", "hooks": [ { "type": "command", "command": "${CLAUDE_PLUGIN_ROOT}/hooks/probe.sh SessionStart", "timeout": 30 } ] }
+    ],
+    "PreCompact":  [ { "hooks": [ { "type": "command", "command": "${CLAUDE_PLUGIN_ROOT}/hooks/probe.sh PreCompact", "timeout": 30 } ] } ],
+    "PostCompact": [ { "hooks": [ { "type": "command", "command": "${CLAUDE_PLUGIN_ROOT}/hooks/probe.sh PostCompact", "timeout": 30 } ] } ],
+    "PreToolUse":  [ { "hooks": [ { "type": "command", "command": "${CLAUDE_PLUGIN_ROOT}/hooks/probe.sh PreToolUse", "timeout": 30 } ] } ],
+    "PostToolUse": [ { "hooks": [ { "type": "command", "command": "${CLAUDE_PLUGIN_ROOT}/hooks/probe.sh PostToolUse", "timeout": 30 } ] } ],
+    "Stop":        [ { "hooks": [ { "type": "command", "command": "${CLAUDE_PLUGIN_ROOT}/hooks/probe.sh Stop", "timeout": 30 } ] } ],
+    "SessionEnd":  [ { "hooks": [ { "type": "command", "command": "${CLAUDE_PLUGIN_ROOT}/hooks/probe.sh SessionEnd", "timeout": 30 } ] } ]
+  }
+}
