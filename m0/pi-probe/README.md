@@ -30,6 +30,7 @@ Environment variables set the defaults. For manual compactions, the `/compact` i
 | `PROBE_SIGNAL` | `probe:signal=` | `honor` (default) stops working and returns nothing when `signal` aborts; `ignore` keeps working. |
 | `PROBE_GUARD=1` | | `tool_call` blocks bash commands containing `PROBE_BLOCK`, rewrites `PROBE_MUTATE`, asks the user for `PROBE_ASK` (refuses when there is no UI), and `tool_result` appends a reminder for `PROBE_WARN`. |
 | `PROBE_TREE_SUMMARY=1` | | `session_before_tree` returns a custom branch summary when the user asked for one. |
+| `PROBE_BASH_ALLOW` | | Comma-separated command prefixes. Bash commands that start with none of them are refused, like a permission denial. Used by `bench/retention/baseline` to give Pi the same command allow-list as the Claude Code runs. |
 
 ## Running
 

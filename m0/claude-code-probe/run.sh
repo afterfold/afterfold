@@ -10,6 +10,8 @@
 # Required: PROBE_SCRATCH, a folder holding project/ (the scratch project) and
 # claude-config/ (the isolated config). Sign in once with:
 #   CLAUDE_CONFIG_DIR="$PROBE_SCRATCH/claude-config" claude auth login
+# Optional: PROBE_PROJECT_DIR runs in another project folder instead of $PROBE_SCRATCH/project
+# (bench/retention/baseline uses one fresh project per run).
 #
 # Passed through: every PROBE_* variable (see hooks/probe.sh), CLAUDE_CODE_AUTO_COMPACT_WINDOW,
 # CLAUDE_AUTOCOMPACT_PCT_OVERRIDE, and TAP_URL, which becomes ANTHROPIC_BASE_URL (point it at
@@ -18,7 +20,7 @@ set -eu
 : "${PROBE_SCRATCH:?set PROBE_SCRATCH to the scratch folder}"
 here=$(cd "$(dirname "$0")" && pwd)
 bin="$1"; shift
-cd "$PROBE_SCRATCH/project"
+cd "${PROBE_PROJECT_DIR:-$PROBE_SCRATCH/project}"
 if [ "${OTHER_PLUGIN-}" = 1 ]; then set -- --plugin-dir "$here/fixtures/other-plugin" "$@"; fi
 set -- "$bin" --plugin-dir "$here" "$@"
 for name in $(env | sed -n 's/^\(PROBE_[A-Z_]*\)=.*/\1/p'); do

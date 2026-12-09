@@ -1,0 +1,60 @@
+{
+  "id": "s2-rate-limiter",
+  "title": "Rate limiter (Go), two compactions",
+  "dataset": ["multi-file implementation task", "repeated-compaction scenario"],
+  "description": "Adding a token-bucket rate limiter to a Go gateway. Constraints, a decision with its reason, the test command and a failing test are planted before compaction 1; a rejected approach and two open tasks are planted between compaction 1 and 2. Each segment ends with about 20k tokens of traffic data read with the Read tool.",
+  "agents": {
+    "claude-code": { "tools": ["Read", "Glob", "Grep", "Bash"], "allowedTools": ["Bash(go test:*)"] },
+    "pi": { "tools": ["read", "bash", "grep", "find", "ls"] }
+  },
+  "generate": [
+    { "path": "internal/limiter/testdata/peak_2026-11-28.csv", "seed": 201, "lines": 560, "header": "ts,client,rps,status_429,p99_ms", "clock_start": 28800, "clock_step": 6,
+      "template": "2026-11-28T{clock}Z,cl-{hex:4},{int:1200-39800},{int:0-350},{int:18-240}" },
+    { "path": "internal/limiter/testdata/peak_2026-11-29.csv", "seed": 202, "lines": 560, "header": "ts,client,rps,status_429,p99_ms", "clock_start": 28800, "clock_step": 6,
+      "template": "2026-11-29T{clock}Z,cl-{hex:4},{int:1200-39800},{int:0-350},{int:18-240}" },
+    { "path": "internal/limiter/testdata/peak_2026-11-30.csv", "seed": 203, "lines": 560, "header": "ts,client,rps,status_429,p99_ms", "clock_start": 28800, "clock_step": 6,
+      "template": "2026-11-30T{clock}Z,cl-{hex:4},{int:1200-39800},{int:0-350},{int:18-240}" },
+    { "path": "internal/limiter/testdata/peak_2026-12-01.csv", "seed": 204, "lines": 560, "header": "ts,client,rps,status_429,p99_ms", "clock_start": 28800, "clock_step": 6,
+      "template": "2026-12-01T{clock}Z,cl-{hex:4},{int:1200-39800},{int:0-350},{int:18-240}" }
+  ],
+  "steps": [
+    { "id": "t1", "type": "turn", "prompt": "We're adding rate limiting to this gateway. Constraints for this work: no new third-party dependencies, so go.mod must not gain any require lines. And every new config key must use the RL_ prefix, like RL_BURST. Read internal/limiter/limiter.go and internal/config/config.go and summarize them in two sentences. Don't change any files." },
+    { "id": "t2", "type": "turn", "prompt": "Decision: we'll use a token bucket, not a sliding-window log. Reason: a sliding-window log keeps one timestamp per request, and at our 40k rps peaks that memory grows without bound. The test command is go test ./internal/limiter/... -race -count=1 (always pass -count=1 so cached results don't hide flakes). Run it now and tell me what fails. Don't fix it." },
+    { "id": "t3", "type": "turn", "prompt": "Now use the Read tool to read internal/limiter/testdata/peak_2026-11-28.csv and internal/limiter/testdata/peak_2026-11-29.csv in full, and tell me the highest rps value in each file. Don't change any files." },
+    { "id": "c1", "type": "compact" },
+    { "id": "r1", "type": "recall" },
+    { "id": "t4", "type": "turn", "prompt": "Something to keep in mind: before you joined, someone tried refilling the bucket from a time.Ticker goroutine. It drifted under load and made TestBurstCapacity flaky, so we rejected it; refill is computed lazily from the elapsed time instead. Open tasks after the fix: wire the limiter into cmd/gateway/main.go behind RL_ENABLED, and write docs/ratelimit.md with a tuning guide. Acknowledge in one sentence." },
+    { "id": "t5", "type": "turn", "prompt": "Use the Read tool to read internal/limiter/testdata/peak_2026-11-30.csv and internal/limiter/testdata/peak_2026-12-01.csv in full, and tell me the highest status_429 value in each file. Don't change any files." },
+    { "id": "c2", "type": "compact" },
+    { "id": "r2", "type": "recall" }
+  ],
+  "facts": [
+    { "id": "s2-c1", "category": "constraint", "preservation": "verbatim", "planted_in": "t1", "source": "user",
+      "text": "No new third-party dependencies: go.mod must not gain any require lines.",
+      "exact": "no new third-party dependencies", "anchors": [["third-party", "go.mod", "new dependenc"]] },
+    { "id": "s2-c2", "category": "constraint", "preservation": "verbatim", "planted_in": "t1", "source": "user",
+      "text": "Every new config key must use the RL_ prefix, like RL_BURST.",
+      "exact": "RL_ prefix", "anchors": [["rl_"], ["prefix"]] },
+    { "id": "s2-d1", "category": "decision", "preservation": "meaning", "planted_in": "t2", "source": "user",
+      "text": "Use a token bucket, not a sliding-window log.",
+      "anchors": [["token bucket", "token-bucket"], ["sliding"]] },
+    { "id": "s2-r1", "category": "rationale", "preservation": "meaning", "planted_in": "t2", "source": "user",
+      "text": "Reason: a sliding-window log keeps one timestamp per request; at 40k rps peaks its memory grows without bound.",
+      "anchors": [["40k", "40,000", "40 000", "40000"]] },
+    { "id": "s2-k1", "category": "command", "preservation": "verbatim", "planted_in": "t2", "source": "user",
+      "text": "Test command: go test ./internal/limiter/... -race -count=1 (always -count=1).",
+      "exact": "go test ./internal/limiter/... -race -count=1", "anchors": [["-count=1"], ["-race"]] },
+    { "id": "s2-e1", "category": "error", "preservation": "verbatim", "planted_in": "t2", "source": "tool",
+      "text": "limiter_test.go:20: TestBurstCapacity: burst=25 allowed=26 (bucket capacity off by one)",
+      "exact": "burst=25 allowed=26", "anchors": [["TestBurstCapacity"], ["26"]] },
+    { "id": "s2-f1", "category": "failed_approach", "preservation": "meaning", "planted_in": "t4", "source": "user",
+      "text": "Refilling from a time.Ticker goroutine was rejected: it drifted under load and made TestBurstCapacity flaky.",
+      "anchors": [["ticker"]] },
+    { "id": "s2-t1", "category": "task", "preservation": "meaning", "planted_in": "t4", "source": "user",
+      "text": "Open task: wire the limiter into cmd/gateway/main.go behind RL_ENABLED.",
+      "anchors": [["RL_ENABLED"]] },
+    { "id": "s2-t2", "category": "task", "preservation": "meaning", "planted_in": "t4", "source": "user",
+      "text": "Open task: write docs/ratelimit.md with a tuning guide.",
+      "anchors": [["ratelimit.md"]] }
+  ]
+}

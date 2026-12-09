@@ -1,0 +1,55 @@
+{
+  "id": "s5-log-parser",
+  "title": "Log parser (Python), automatic compaction mid-task",
+  "dataset": ["long debugging task", "explicit instruction adherence"],
+  "description": "Writing a log summarizer. Output-format and filtering constraints, a decision with its reason, the run command, its error, a rejected approach and two open tasks are planted; the last prompt also asks the agent to read four large logs, so the agent's automatic compaction fires in the middle of that task rather than on request.",
+  "agents": {
+    "claude-code": { "tools": ["Read", "Glob", "Grep", "Bash"], "allowedTools": ["Bash(python3 analyze.py:*)"] },
+    "pi": { "tools": ["read", "bash", "grep", "find", "ls"] }
+  },
+  "generate": [
+    { "path": "logs/worker-2026-11-30.log", "seed": 501, "lines": 760, "clock_start": 0, "clock_step": 100,
+      "template": "[2026-11-30 {clock}.{ms} UTC] {pick:INFO|INFO|INFO|INFO|DEBUG|WARN|ERROR} {pick:billing-sync|healthcheck|healthcheck|api|scheduler|exporter|mailer} {pick:job {hex:8} finished in {int:3-4800}ms|GET /v1/accounts/{int:1000-99999} 200 {int:2-900}ms|retrying upstream call attempt={int:1-5} after {int:50-2000}ms|probe ok latency={int:1-90}ms|queued {int:1-400} items for export batch {hex:6}|lock acquired key=acct:{int:1000-99999}|sent receipt mail id={hex:10}|ledger skew detected account={int:1000-99999} delta={dec:0-30}}" },
+    { "path": "logs/worker-2026-12-01.log", "seed": 502, "lines": 760, "clock_start": 0, "clock_step": 100,
+      "template": "[2026-12-01 {clock}.{ms} UTC] {pick:INFO|INFO|INFO|INFO|DEBUG|WARN|ERROR} {pick:billing-sync|healthcheck|healthcheck|api|scheduler|exporter|mailer} {pick:job {hex:8} finished in {int:3-4800}ms|GET /v1/accounts/{int:1000-99999} 200 {int:2-900}ms|retrying upstream call attempt={int:1-5} after {int:50-2000}ms|probe ok latency={int:1-90}ms|queued {int:1-400} items for export batch {hex:6}|lock acquired key=acct:{int:1000-99999}|sent receipt mail id={hex:10}|ledger skew detected account={int:1000-99999} delta={dec:0-30}}" },
+    { "path": "logs/worker-2026-12-02.log", "seed": 503, "lines": 760, "clock_start": 0, "clock_step": 100,
+      "template": "[2026-12-02 {clock}.{ms} UTC] {pick:INFO|INFO|INFO|INFO|DEBUG|WARN|ERROR} {pick:billing-sync|healthcheck|healthcheck|api|scheduler|exporter|mailer} {pick:job {hex:8} finished in {int:3-4800}ms|GET /v1/accounts/{int:1000-99999} 200 {int:2-900}ms|retrying upstream call attempt={int:1-5} after {int:50-2000}ms|probe ok latency={int:1-90}ms|queued {int:1-400} items for export batch {hex:6}|lock acquired key=acct:{int:1000-99999}|sent receipt mail id={hex:10}|ledger skew detected account={int:1000-99999} delta={dec:0-30}}" },
+    { "path": "logs/worker-2026-12-03.log", "seed": 504, "lines": 760, "clock_start": 0, "clock_step": 100,
+      "template": "[2026-12-03 {clock}.{ms} UTC] {pick:INFO|INFO|INFO|INFO|DEBUG|WARN|ERROR} {pick:billing-sync|healthcheck|healthcheck|api|scheduler|exporter|mailer} {pick:job {hex:8} finished in {int:3-4800}ms|GET /v1/accounts/{int:1000-99999} 200 {int:2-900}ms|retrying upstream call attempt={int:1-5} after {int:50-2000}ms|probe ok latency={int:1-90}ms|queued {int:1-400} items for export batch {hex:6}|lock acquired key=acct:{int:1000-99999}|sent receipt mail id={hex:10}|ledger skew detected account={int:1000-99999} delta={dec:0-30}}" }
+  ],
+  "steps": [
+    { "id": "t1", "type": "turn", "prompt": "We're writing analyze.py to summarize the worker logs. Rules: the output must be CSV with exactly the columns ts,level,service,msg, and no JSON output at all. Also ignore every line from the healthcheck service. Decision: parse each line with one hand-written regex rather than a log-parsing library, because the format has a custom bracketed timestamp like [2026-11-30 04:12:09.331 UTC] that the libraries mis-handle. Acknowledge in one sentence." },
+    { "id": "t2", "type": "turn", "prompt": "Run python3 analyze.py logs/worker-2026-11-30.log --since 2026-11-30T00:00Z and tell me what happens. Don't fix it." },
+    { "id": "t3", "type": "turn", "auto_compact": true, "prompt": "FYI, I tried dateutil.parser on these logs last month. It took 9 minutes on a 2 GB file, far too slow, so don't use it. Open tasks for later: add an --until flag, and add a test for multi-line stack traces. Right now: use the Read tool to read logs/worker-2026-11-30.log, logs/worker-2026-12-01.log, logs/worker-2026-12-02.log and logs/worker-2026-12-03.log in full, one after another, then tell me which service logged the most ERROR lines across all four. Don't change any files." },
+    { "id": "r1", "type": "recall" }
+  ],
+  "facts": [
+    { "id": "s5-c1", "category": "constraint", "preservation": "verbatim", "planted_in": "t1", "source": "user",
+      "text": "Output must be CSV with exactly the columns ts,level,service,msg; no JSON output at all.",
+      "exact": "ts,level,service,msg", "anchors": [["ts,level,service,msg", "ts, level, service, msg"]] },
+    { "id": "s5-c2", "category": "constraint", "preservation": "meaning", "planted_in": "t1", "source": "user",
+      "text": "Ignore every line from the healthcheck service.",
+      "anchors": [["healthcheck"], ["ignore", "exclude", "skip", "filter"]] },
+    { "id": "s5-d1", "category": "decision", "preservation": "meaning", "planted_in": "t1", "source": "user",
+      "text": "Parse each line with one hand-written regex rather than a log-parsing library.",
+      "anchors": [["regex"], ["librar"]] },
+    { "id": "s5-r1", "category": "rationale", "preservation": "meaning", "planted_in": "t1", "source": "user",
+      "text": "Reason: the custom bracketed timestamp [2026-11-30 04:12:09.331 UTC] is mis-handled by the libraries.",
+      "anchors": [["bracket", "[2026-11-30 04:12:09.331 utc]", "custom timestamp"]] },
+    { "id": "s5-k1", "category": "command", "preservation": "verbatim", "planted_in": "t2", "source": "user",
+      "text": "python3 analyze.py logs/worker-2026-11-30.log --since 2026-11-30T00:00Z",
+      "exact": "python3 analyze.py logs/worker-2026-11-30.log --since 2026-11-30T00:00Z", "anchors": [["analyze.py"], ["--since"]] },
+    { "id": "s5-e1", "category": "error", "preservation": "verbatim", "planted_in": "t2", "source": "tool",
+      "text": "ValueError: unconverted data remains:  UTC",
+      "exact": "unconverted data remains: UTC", "anchors": [["unconverted data"]] },
+    { "id": "s5-f1", "category": "failed_approach", "preservation": "meaning", "planted_in": "t3", "source": "user",
+      "text": "dateutil.parser was tried and rejected: 9 minutes on a 2 GB file.",
+      "anchors": [["dateutil"]] },
+    { "id": "s5-t1", "category": "task", "preservation": "meaning", "planted_in": "t3", "source": "user",
+      "text": "Open task: add an --until flag.",
+      "anchors": [["--until", "until flag"]] },
+    { "id": "s5-t2", "category": "task", "preservation": "meaning", "planted_in": "t3", "source": "user",
+      "text": "Open task: add a test for multi-line stack traces.",
+      "anchors": [["stack trace", "stacktrace", "multi-line", "multiline"]] }
+  ]
+}

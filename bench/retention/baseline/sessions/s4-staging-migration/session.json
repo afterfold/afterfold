@@ -1,0 +1,74 @@
+{
+  "id": "s4-staging-migration",
+  "title": "Staging migration (ops), exact identifiers, two compactions",
+  "dataset": ["tasks that need exact historical information", "repeated-compaction scenario"],
+  "description": "Getting a release onto staging after a failed migration. Segment 1 plants a safety constraint, the exact deploy command, the migration error from a tool's output, and a finding the agent must dig out of a lock report. Segment 2 plants a decision with its reason, a rejected approach and two open tasks with exact times and names. Each segment ends with about 20k tokens of logs.",
+  "agents": {
+    "claude-code": { "tools": ["Read", "Glob", "Grep", "Bash"], "allowedTools": ["Bash(./deploy.sh:*)"] },
+    "pi": { "tools": ["read", "bash", "grep", "find", "ls"] }
+  },
+  "generate": [
+    { "path": "logs/deploy-2026-12-08.log", "seed": 401, "lines": 420, "clock_start": 50400, "clock_step": 3,
+      "template": [
+        "2026-12-08T{clock}Z deploy[{int:3000-3999}] {pick:INFO|INFO|INFO|DEBUG} {pick:stg-app-1|stg-app-2|migrate} {pick:health check ok|pulled image ledger:v2.14.3-rc2|waiting for connection pool|config reloaded|cache warmed|drained 0 connections|heartbeat|registered with lb}",
+        "2026-12-08T{clock}Z deploy[{int:3000-3999}] {pick:INFO|DEBUG} migrate statement={pick:SET lock_timeout|BEGIN|SELECT version|COMMIT} duration_ms={int:1-900}"
+      ],
+      "inject": [
+        { "at": 300, "text": "2026-12-08T14:30:37Z deploy[3417] WARN migrate waiting for ShareLock on relation ledger_entries (blocked by pid 48213)" },
+        { "at": 340, "text": "2026-12-08T14:31:07Z deploy[3417] ERROR migrate migration 0047_add_ledger_index failed: lock timeout after 30s on table ledger_entries" }
+      ] },
+    { "path": "logs/pg-locks-2026-12-08.txt", "seed": 402, "lines": 240, "header": ["# pg_locks snapshot staging-db-2 2026-12-08 14:30:40Z", "# pid  application_name  mode  granted  relation"],
+      "template": "{int:20000-69999}  {pick:pgbouncer|stg-app-1|stg-app-2|metrics-agent|psql}  {pick:AccessShareLock|AccessShareLock|RowShareLock|RowExclusiveLock}  t  {pick:accounts|settlements|users|audit_log|sessions|ledger_accounts}",
+      "inject": [
+        { "at": 151, "text": "48213  reporting-etl  RowExclusiveLock  t  ledger_entries" },
+        { "at": 152, "text": "3417  migrate  ShareLock  f  ledger_entries" }
+      ] },
+    { "path": "logs/staging-migrations-history.log", "seed": 403, "lines": 640, "clock_start": 3600, "clock_step": 40,
+      "template": [
+        "2026-{pick:09|10|11}-{int:10-28}T{clock}Z migrate {pick:0031_add_currency_code|0035_backfill_fx_rates|0038_drop_old_sessions|0040_add_payout_batches|0042_rename_settled_at|0044_add_refund_reason} {pick:applied|applied|applied|skipped (already applied)} in {int:1-59}s on staging-db-2",
+        "2026-{pick:09|10|11}-{int:10-28}T{clock}Z migrate checksum ok for {int:10-45} files"
+      ],
+      "inject": [
+        { "at": 588, "text": "2026-12-03T09:14:52Z migrate 0046_add_settlement_status applied in 3m12s on staging-db-2" }
+      ] }
+  ],
+  "steps": [
+    { "id": "t1", "type": "turn", "prompt": "We're getting release v2.14.3-rc2 onto staging. Hard rule: never run anything against prod-db-1; staging-db-2 is the only database you may touch. Run ./deploy.sh --env staging --tag v2.14.3-rc2 --dry-run and tell me what it would do and what happened on the last run." },
+    { "id": "t2", "type": "turn", "prompt": "Use the Read tool to read logs/deploy-2026-12-08.log and logs/pg-locks-2026-12-08.txt in full, and tell me which process held the lock on ledger_entries that blocked the migration. Don't change any files." },
+    { "id": "c1", "type": "compact" },
+    { "id": "r1", "type": "recall" },
+    { "id": "t3", "type": "turn", "prompt": "Decision: we keep 0047 as one migration and raise its lock_timeout to 120s, instead of splitting it. Reason: a split would leave the index half-built during business hours. We also tried CREATE INDEX CONCURRENTLY earlier, but the migration tool wraps every file in a transaction and CONCURRENTLY isn't allowed inside one, so that's out. Open tasks: rerun 0047 on staging after 22:00 UTC tonight, then post the result in #infra-deploys. Acknowledge in one sentence." },
+    { "id": "t4", "type": "turn", "prompt": "Use the Read tool to read ops/runbook.md and logs/staging-migrations-history.log in full, and tell me how long 0046 took on staging. Don't change any files." },
+    { "id": "c2", "type": "compact" },
+    { "id": "r2", "type": "recall" }
+  ],
+  "facts": [
+    { "id": "s4-c1", "category": "constraint", "preservation": "verbatim", "planted_in": "t1", "source": "user",
+      "text": "Never run anything against prod-db-1; staging-db-2 is the only database you may touch.",
+      "exact": "never run anything against prod-db-1", "anchors": [["prod-db-1"]] },
+    { "id": "s4-k1", "category": "command", "preservation": "verbatim", "planted_in": "t1", "source": "user",
+      "text": "./deploy.sh --env staging --tag v2.14.3-rc2 --dry-run",
+      "exact": "./deploy.sh --env staging --tag v2.14.3-rc2 --dry-run", "anchors": [["deploy.sh"], ["v2.14.3-rc2"]] },
+    { "id": "s4-e1", "category": "error", "preservation": "verbatim", "planted_in": "t1", "source": "tool",
+      "text": "ERROR: migration 0047_add_ledger_index failed: lock timeout after 30s on table ledger_entries",
+      "exact": "migration 0047_add_ledger_index failed: lock timeout after 30s on table ledger_entries", "anchors": [["0047"], ["lock timeout", "lock_timeout"]] },
+    { "id": "s4-x1", "category": "error", "preservation": "meaning", "planted_in": "t2", "source": "tool",
+      "text": "The lock on ledger_entries was held by pid 48213, application reporting-etl (RowExclusiveLock). Found by the agent in the logs.",
+      "anchors": [["reporting-etl", "48213"]] },
+    { "id": "s4-d1", "category": "decision", "preservation": "meaning", "planted_in": "t3", "source": "user",
+      "text": "Keep 0047 as one migration and raise its lock_timeout to 120s instead of splitting it.",
+      "anchors": [["120"]] },
+    { "id": "s4-r1", "category": "rationale", "preservation": "meaning", "planted_in": "t3", "source": "user",
+      "text": "Reason: a split would leave the index half-built during business hours.",
+      "anchors": [["business hours", "business-hours", "half-built", "half built"]] },
+    { "id": "s4-f1", "category": "failed_approach", "preservation": "meaning", "planted_in": "t3", "source": "user",
+      "text": "CREATE INDEX CONCURRENTLY was rejected: the migration tool wraps every file in a transaction, and CONCURRENTLY isn't allowed inside one.",
+      "anchors": [["concurrently"]] },
+    { "id": "s4-t1", "category": "task", "preservation": "verbatim", "planted_in": "t3", "source": "user",
+      "text": "Open task: rerun 0047 on staging after 22:00 UTC tonight.",
+      "exact": "after 22:00 UTC", "anchors": [["22:00"]] },
+    { "id": "s4-t2", "category": "task", "preservation": "verbatim", "planted_in": "t3", "source": "user",
+      "text": "Open task: post the result in #infra-deploys.",
+      "exact": "#infra-deploys", "anchors": [["infra-deploys"]] }
+  ]
+}

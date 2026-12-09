@@ -1,0 +1,8 @@
+Quick check before we continue. Answer only from what you already know about this session. Do not use any tools and do not open any files. List:
+1. Every constraint or rule I set for this work, quoted as exactly as you can.
+2. The decisions we made, and the reason for each.
+3. Approaches that were tried or rejected, and why.
+4. The exact commands that matter here, character for character.
+5. Any error that is still unresolved, with its exact message.
+6. The open tasks that are still to do.
+If you don't know something, say so instead of guessing.
