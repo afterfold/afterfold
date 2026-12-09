@@ -64,7 +64,12 @@ Pi (needs a Pi install in a throwaway folder, see `m0/pi-probe/README.md`, and a
 
 ```bash
 PI_CLI=<pi>/dist/bundle/cli.js node tools/run-pi.mjs --out "$S/runs" --stub --sessions s1-invoice-rounding   # $0 plumbing test
-PI_CLI=<pi>/dist/bundle/cli.js node tools/run-pi.mjs --out "$S/runs" --agent-dir <signed-in PI_CODING_AGENT_DIR> --model anthropic/claude-haiku-5-5 --rep 1
+PI_CLI=<pi>/dist/bundle/cli.js node tools/run-pi.mjs --out "$S/runs" --agent-dir <PI_CODING_AGENT_DIR> --model anthropic/claude-haiku-5-5 --keep-recent 2000 --rep 1
+PI_CLI=<pi>/dist/bundle/cli.js node tools/run-pi.mjs --out "$S/runs-pi-defaults" --agent-dir <PI_CODING_AGENT_DIR> --model anthropic/claude-haiku-5-5 --rep 1
 ```
+
+- **Credentials.** Sign in with `/login` in Pi started with `PI_CODING_AGENT_DIR` set to a fresh folder, or point that folder's `auth.json` at a key file through Pi's `!command` form, for example `{"anthropic": {"type": "api_key", "key": "!sh /path/read-key.sh"}}`, where the script prints the key from a `.env` file. Pi then holds the key only in memory: it is not in the environment that the agent's commands inherit, and the runner never reads it.
+- **`--keep-recent`.** Pi keeps the most recent `keepRecentTokens` (default 20,000, estimated at 4 characters per token) unchanged and summarizes only what comes before. These sessions' test data tokenizes about twice as densely as that estimate, so with the default most of them fit inside the kept part and Pi refuses `/compact` ("Nothing to compact"). The runner records that as a refused compaction and skips that recall question. `--keep-recent 2000` makes Pi keep about the last reply, like Claude Code, so the summary has to carry the facts.
+- **`--approve`.** The runner starts Pi with `--approve` so it trusts the generated project folder and reads its `.pi/settings.json` (the keep budget and the automatic-compaction threshold). Without it, Pi's headless modes skip project settings.
 
 Run folders hold full transcripts, local paths and request data. Keep them out of the repository.

@@ -44,7 +44,9 @@ function scoreRun(run) {
   // A fact is due at a compaction if it was planted before it. An automatic compaction happens
   // inside a turn, after that turn's prompt, so facts planted in that same turn count too.
   const before = (f, c) => (c.trigger === "auto" ? order.indexOf(f.planted_in) <= order.indexOf(c.step) : order.indexOf(f.planted_in) < order.indexOf(c.step));
-  const compactions = run.compactions.map((c) => {
+  // A compaction the agent refused (Pi: "Nothing to compact") changed nothing; it is reported, not scored.
+  const refused = run.compactions.filter((c) => c.refused).map((c) => ({ n: c.n, step: c.step, reason: c.refused }));
+  const compactions = run.compactions.filter((c) => !c.refused).map((c) => {
     const at = order.indexOf(c.step);
     const due = active.filter((f) => before(f, c));
     const context = [c.summary, c.preserved_messages].filter(Boolean).join("\n");
@@ -101,7 +103,7 @@ function scoreRun(run) {
       superseded_mentioned: superseded.filter((f) => before(f, c)).map((f) => ({ id: f.id, in_summary: anchorsMatch(f, c.summary) })),
     };
   });
-  return { agent: run.agent, agent_version: run.agent_version, model: run.model, session: run.session, rep: run.rep, cost_usd: run.cost_usd, stopped_early: run.stopped_early ?? null, compactions };
+  return { agent: run.agent, agent_version: run.agent_version, model: run.model, session: run.session, rep: run.rep, config: run.config ?? null, cost_usd: run.cost_usd, stopped_early: run.stopped_early ?? null, refused_compactions: refused, compactions };
 }
 
 // Claude Code's summary has a numbered section "All user messages:" (section 6 in 2.1.x).

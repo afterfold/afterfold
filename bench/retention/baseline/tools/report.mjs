@@ -13,7 +13,7 @@ const jsonOut = process.argv.includes("--json") ? process.argv[process.argv.inde
 const scores = find(root).map((f) => JSON.parse(fs.readFileSync(f, "utf8")));
 const groups = new Map();
 for (const s of scores) {
-  const key = `${s.agent} ${s.agent_version} (${s.model})`;
+  const key = `${s.agent} ${s.agent_version} (${s.model})${s.config ? `, ${s.config}` : ""}`;
   if (!groups.has(key)) groups.set(key, []);
   groups.get(key).push(s);
 }
@@ -74,6 +74,8 @@ for (const [key, runs] of groups) {
   out.push(`| Cost of one compaction, median (range) | $${med(compCost)?.toFixed(4)} ($${range(compCost)?.map((x) => x.toFixed(4)).join("–$")}) |`);
   out.push(`| Share lost per run, range | ${range(perRunLost)?.map((x) => pct(x, 1)).join("–")} |`);
   out.push(`| Exact retention per run, range | ${range(perRunExact)?.map((x) => pct(x, 1)).join("–")} |`);
+  const refusedAll = runs.flatMap((r) => (r.refused_compactions ?? []).map((x) => `${r.session} run ${r.rep} at ${x.step}`));
+  if (refusedAll.length) out.push(`| Compactions the agent refused ("Nothing to compact") | ${refusedAll.length}: ${refusedAll.join("; ")} |`);
   const stopped = runs.filter((r) => r.stopped_early);
   out.push(`| Runs the agent stopped early | ${stopped.length} of ${runs.length}${stopped.map((r) => `; ${r.session} run ${r.rep} at ${r.stopped_early.step}: "${r.stopped_early.error.split(/[.:]/)[0]}"`).join("")} |`);
   out.push("");

@@ -6,7 +6,7 @@
 //
 // Usage:
 //   PI_CLI=<pi dist/bundle/cli.js> node run-pi.mjs --out <runs dir> --agent-dir <dir> --model <provider/id>
-//        [--sessions s1-invoice-rounding,...] [--rep 1]
+//        [--sessions s1-invoice-rounding,...] [--rep 1] [--keep-recent <tokens>]
 //   PI_CLI=... node run-pi.mjs --out <runs dir> --stub     # plumbing test against the M0 stub model, $0
 //
 // --agent-dir is a PI_CODING_AGENT_DIR the user has signed in to (auth.json) or configured
@@ -15,6 +15,10 @@
 // Compaction settings are Pi's defaults (keepRecentTokens 20000), except in the session step
 // marked auto_compact, where reserveTokens is set so the threshold matches a 100k window
 // (the same window as CLAUDE_CODE_AUTO_COMPACT_WINDOW=100000 in the Claude Code runs).
+// --keep-recent sets keepRecentTokens. Pi keeps that many (estimated, chars/4) tokens of recent
+// messages unchanged and summarizes only what lies before them, so with the default a short
+// session can have nothing to summarize: Pi then refuses /compact ("Nothing to compact"), which
+// is recorded as a refused compaction and the session goes on without its recall question.
 import { spawn } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
@@ -33,6 +37,8 @@ const probeDir = path.resolve(baselineDir, "../../../m0/pi-probe");
 const recallPrompt = fs.readFileSync(path.join(baselineDir, "recall-prompt.txt"), "utf8").trim();
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const AUTO_WINDOW = 100000;
+const keepRecent = args["keep-recent"] != null ? Number(args["keep-recent"]) : null;
+const config = keepRecent != null ? `keepRecentTokens ${keepRecent}` : "Pi defaults";
 
 let stub = null, stubPort = 0;
 if (args.stub) {
@@ -65,10 +71,14 @@ async function runSession(session) {
   let pi = startPi(common, {});
   const state0 = (await pi.cmd({ type: "get_state" })).data;
   const window = state0.model?.contextWindow ?? null;
-  if (session.steps.some((s) => s.auto_compact) && window) {
-    // Project-level settings: Pi compacts above contextWindow - reserveTokens.
+  // Project-level settings (<project>/.pi/settings.json). Pi compacts automatically above
+  // contextWindow - reserveTokens.
+  const compactionSettings = {};
+  if (session.steps.some((s) => s.auto_compact) && window) compactionSettings.reserveTokens = window - (AUTO_WINDOW - 16384);
+  if (keepRecent != null) compactionSettings.keepRecentTokens = keepRecent;
+  if (Object.keys(compactionSettings).length) {
     fs.mkdirSync(path.join(project, ".pi"), { recursive: true });
-    fs.writeFileSync(path.join(project, ".pi/settings.json"), JSON.stringify({ compaction: { reserveTokens: window - (AUTO_WINDOW - 16384) } }, null, 2));
+    fs.writeFileSync(path.join(project, ".pi/settings.json"), JSON.stringify({ compaction: compactionSettings }, null, 2));
     await pi.close();
     pi = startPi(common, {});
   }
@@ -90,10 +100,21 @@ async function runSession(session) {
         }
       } else if (step.type === "compact") {
         const before = await compactionIds(pi);
-        await pi.cmd({ type: "compact" }, 15 * 60 * 1000);
+        try {
+          await pi.cmd({ type: "compact" }, 15 * 60 * 1000);
+        } catch (err) {
+          if (!/Nothing to compact/.test(err.message)) throw err;
+          compactions.push({ trigger: "manual", step: step.id, refused: err.message.replace(/^compact failed: /, "") });
+          console.log(`  ${step.id} compact refused by Pi: ${compactions.at(-1).refused}`);
+          continue;
+        }
         const e = (await pi.entries()).entries.find((x) => x.type === "compaction" && !before.has(x.id));
         if (e) compactions.push(await describeCompaction(pi, e, step.id, "manual"));
       } else if (step.type === "recall") {
+        if (!compactions.length || compactions.at(-1).refused) {
+          console.log(`  ${step.id} recall skipped: no compaction happened before it`);
+          continue;
+        }
         // Fork the current leaf into its own session file and ask there, with no tools, so the
         // question never enters the main session (like Claude Code's --fork-session --tools "").
         await pi.cmd({ type: "clone" });
@@ -123,6 +144,15 @@ async function runSession(session) {
   }
   const finalEntries = (await pi.entries()).entries;
   await pi.close();
+  // Size of the first model request after each compaction: the next assistant message in the
+  // main session, or else the recall question's request (no tools, so a little smaller).
+  const reqTokens = (u) => (u ? (u.input ?? 0) + (u.cacheRead ?? 0) + (u.cacheWrite ?? 0) : null);
+  for (const c of compactions.filter((x) => !x.refused)) {
+    const at = finalEntries.findIndex((e) => e.id === c.entry_id);
+    const next = at >= 0 ? finalEntries.slice(at + 1).find((e) => e.type === "message" && e.message?.role === "assistant" && e.message?.usage) : null;
+    c.next_request_input_tokens = next ? reqTokens(next.message.usage) : c.recall_request_input_tokens ?? null;
+    c.next_request_source = next ? "main session" : c.recall_request_input_tokens != null ? "recall question (no tools)" : null;
+  }
   rpcLog.end();
 
   const cost = finalEntries.reduce((a, e) => a + (e.message?.usage?.cost?.total ?? 0) + (e.type === "compaction" ? e.usage?.cost?.total ?? 0 : 0), 0) +
@@ -136,7 +166,9 @@ async function runSession(session) {
     ran_at: new Date().toISOString(),
     cost_usd: cost,
     failed,
-    settings: { keepRecentTokens: "Pi default", auto_compact_window: session.steps.some((s) => s.auto_compact) ? AUTO_WINDOW : null, model_context_window: window },
+    stopped_early: failed ? { step: failed.split(":")[0], error: failed.slice(failed.indexOf(":") + 2) } : null,
+    config,
+    settings: { keepRecentTokens: keepRecent ?? "Pi default (20000)", auto_compact_window: session.steps.some((s) => s.auto_compact) ? AUTO_WINDOW : null, model_context_window: window },
     compactions: compactions.map((c, i) => ({ ...c, n: i + 1 })),
   };
   fs.writeFileSync(path.join(dir, "run.json"), JSON.stringify(run, null, 2) + "\n");
@@ -155,8 +187,11 @@ async function describeCompaction(pi, entry, stepId, trigger) {
   return {
     trigger,
     step: stepId,
+    entry_id: entry.id,
     pre_tokens: entry.tokensBefore ?? null,
-    post_tokens: null,
+    // Pi's own estimate (chars/4) of the context right after compaction, from compaction_end.
+    post_tokens: pi.compactionEnds.find((r) => r?.firstKeptEntryId === entry.firstKeptEntryId && r?.tokensBefore === entry.tokensBefore)?.estimatedTokensAfter ?? null,
+    post_tokens_kind: "Pi estimate (chars/4)",
     summary: entry.summary ?? "",
     summary_source: "Pi compaction entry (sent to the model inside <summary> tags)",
     preserved_messages: kept,
@@ -187,7 +222,9 @@ function startPi({ dir, project, agentDir, model, rpcLog, tools, allow }, { sess
     PROBE_BASH_ALLOW: allow.join(","),
     ...(args.stub ? { PI_OFFLINE: "1" } : {}),
   };
-  const argv = [PI_CLI, "--mode", "rpc", "--model", model, "-e", path.join(probeDir, "extension/probe.ts"),
+  // --approve trusts the generated project folder, so Pi reads its .pi/settings.json (compaction
+  // settings); without it, headless modes skip project settings.
+  const argv = [PI_CLI, "--mode", "rpc", "--approve", "--model", model, "-e", path.join(probeDir, "extension/probe.ts"),
     "--no-mcp", "--no-skills", "--no-prompt-templates", "--no-context-files", "--session-dir", path.join(dir, "sessions"),
     ...(noTools ? ["--no-tools"] : ["--tools", tools.join(",")]), ...(session ? ["--session", session] : [])];
   const child = spawn(process.execPath, argv, { cwd: project, env, stdio: ["pipe", "pipe", "pipe"] });
@@ -205,6 +242,7 @@ function startPi({ dir, project, agentDir, model, rpcLog, tools, allow }, { sess
       let rec;
       try { rec = JSON.parse(line); } catch { rec = { unparsed: line }; }
       log("out", rec);
+      if (rec.type === "compaction_end" && rec.result) api.compactionEnds.push(rec.result);
       for (const l of [...listeners]) l(rec);
     }
   });
@@ -214,6 +252,7 @@ function startPi({ dir, project, agentDir, model, rpcLog, tools, allow }, { sess
     listeners.add(l);
   });
   const api = {
+    compactionEnds: [],
     async cmd(c, ms = 60000) {
       const id = `c${++n}`;
       const p = waitFor((r) => r.type === "response" && r.id === id, ms);
