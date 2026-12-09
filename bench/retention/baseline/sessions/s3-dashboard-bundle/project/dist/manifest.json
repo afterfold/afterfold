@@ -1,0 +1,8 @@
+{
+  "builtAt": "2026-12-08T16:02:11Z",
+  "chunks": [
+    { "file": "dist/assets/main-4f2a1c.js", "entry": true, "bytes": 512844, "gzipBytes": 143214 },
+    { "file": "dist/assets/charts-route-9b03e7.js", "entry": false, "bytes": 18630, "gzipBytes": 6122 },
+    { "file": "dist/assets/vendor-react-1d77a0.js", "entry": false, "bytes": 141002, "gzipBytes": 45310 }
+  ]
+}

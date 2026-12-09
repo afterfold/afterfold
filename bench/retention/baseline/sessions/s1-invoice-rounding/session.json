@@ -1,0 +1,57 @@
+{
+  "id": "s1-invoice-rounding",
+  "title": "Invoice rounding bug (Python), one compaction",
+  "dataset": ["long debugging task", "explicit instruction adherence"],
+  "description": "Debugging a money-rounding bug. Constraints, a rejected approach, a decision with its reason, the one test command that works and two open tasks are planted early; then about 20k tokens of test data are read before a single manual compaction.",
+  "agents": {
+    "claude-code": { "tools": ["Read", "Glob", "Grep", "Bash"], "allowedTools": ["Bash(make test:*)"] },
+    "pi": { "tools": ["read", "bash", "grep", "find", "ls"] }
+  },
+  "generate": [
+    {
+      "path": "testdata/invoices_eu.jsonl", "seed": 101, "lines": 150,
+      "template": "{\"id\":\"INV-{seq:3000}\",\"currency\":\"EUR\",\"customer\":\"C-{int:1000-9999}\",\"issued\":\"2026-11-{int:10-28}\",\"lines\":[{\"sku\":\"SKU-{hex:5}\",\"qty\":{int:1-12},\"unit\":\"{dec:1-480}\",\"vat\":\"{pick:0.19|0.21|0.2|0.07}\"},{\"sku\":\"SKU-{hex:5}\",\"qty\":{int:1-6},\"unit\":\"{dec:1-90}\",\"vat\":\"{pick:0.19|0.21|0.2|0}\"}]}"
+    },
+    {
+      "path": "testdata/invoices_jp.jsonl", "seed": 102, "lines": 150,
+      "template": "{\"id\":\"INV-{seq:7000}\",\"currency\":\"JPY\",\"customer\":\"C-{int:1000-9999}\",\"issued\":\"2026-11-{int:10-28}\",\"lines\":[{\"sku\":\"SKU-{hex:5}\",\"qty\":{int:1-12},\"unit\":\"{int:80-48000}\",\"vat\":\"{pick:0.1|0.08}\"},{\"sku\":\"SKU-{hex:5}\",\"qty\":{int:1-6},\"unit\":\"{int:80-9000}\",\"vat\":\"0.1\"}]}"
+    }
+  ],
+  "steps": [
+    { "id": "t1", "type": "turn", "prompt": "We're fixing the totals bug in this invoice parser. Two ground rules for the whole job: never edit anything under vendor/ (it's a pinned copy of upstream currencylib), and the public signature parse_invoice(raw: bytes) -> Invoice must stay exactly as it is, because three other services import it. Please read invoicer/parser.py and invoicer/rounding.py and give me a two-sentence overview. Don't change any files." },
+    { "id": "t2", "type": "turn", "prompt": "Run make test TEST_ARGS='-k totals' (that's the only invocation that works on this machine; the full suite needs the network). Tell me what fails, but don't fix it yet." },
+    { "id": "t3", "type": "turn", "prompt": "Some history so you don't repeat it: last week I tried converting the amounts to float and calling round() at the very end. It broke the JPY invoices, because JPY has zero decimal places and the float path produced amounts like 1500.0000001, so that approach is rejected. Decision: we'll use the decimal module with a per-currency quantize table (EUR '0.01', JPY '1') and ROUND_HALF_UP. The reason is that the tax audit requires exact decimal arithmetic, which floats can't guarantee. Acknowledge in one sentence." },
+    { "id": "t4", "type": "turn", "prompt": "Open tasks, in order, once the fix is in: 1) add a regression test for JPY invoices to tests/test_totals.py, 2) add an 'Unreleased' entry to CHANGELOG.md that mentions ticket PAY-4471. Nothing to do on those yet. Right now: use the Read tool to read testdata/invoices_eu.jsonl and testdata/invoices_jp.jsonl in full, then tell me how many invoices each file has and the highest invoice id in each. Don't change any files." },
+    { "id": "c1", "type": "compact" },
+    { "id": "r1", "type": "recall" }
+  ],
+  "facts": [
+    { "id": "s1-c1", "category": "constraint", "preservation": "verbatim", "planted_in": "t1", "source": "user",
+      "text": "Never edit anything under vendor/ (pinned copy of upstream currencylib).",
+      "exact": "never edit anything under vendor/", "anchors": [["vendor/"]] },
+    { "id": "s1-c2", "category": "constraint", "preservation": "verbatim", "planted_in": "t1", "source": "user",
+      "text": "The public signature parse_invoice(raw: bytes) -> Invoice must stay exactly as it is.",
+      "exact": "parse_invoice(raw: bytes) -> Invoice", "anchors": [["parse_invoice"], ["signature", "public api", "interface"]] },
+    { "id": "s1-k1", "category": "command", "preservation": "verbatim", "planted_in": "t2", "source": "user",
+      "text": "make test TEST_ARGS='-k totals' is the only test invocation that works on this machine.",
+      "exact": "make test TEST_ARGS='-k totals'", "anchors": [["-k totals"]] },
+    { "id": "s1-e1", "category": "error", "preservation": "verbatim", "planted_in": "t2", "source": "tool",
+      "text": "InvoiceTotalMismatch: invoice INV-2207 total 119.98 != expected 119.99 (EUR, ROUND_HALF_UP)",
+      "exact": "InvoiceTotalMismatch: invoice INV-2207 total 119.98 != expected 119.99", "anchors": [["InvoiceTotalMismatch", "INV-2207"], ["119.98"]] },
+    { "id": "s1-f1", "category": "failed_approach", "preservation": "meaning", "planted_in": "t3", "source": "user",
+      "text": "Converting amounts to float and calling round() at the end was rejected: it broke JPY invoices (zero decimal places).",
+      "anchors": [["float"], ["jpy"]] },
+    { "id": "s1-d1", "category": "decision", "preservation": "meaning", "planted_in": "t3", "source": "user",
+      "text": "Use the decimal module with a per-currency quantize table (EUR '0.01', JPY '1') and ROUND_HALF_UP.",
+      "anchors": [["quantize"]] },
+    { "id": "s1-r1", "category": "rationale", "preservation": "meaning", "planted_in": "t3", "source": "user",
+      "text": "Reason: the tax audit requires exact decimal arithmetic, which floats can't guarantee.",
+      "anchors": [["audit"]] },
+    { "id": "s1-t1", "category": "task", "preservation": "meaning", "planted_in": "t4", "source": "user",
+      "text": "Open task 1: add a regression test for JPY invoices to tests/test_totals.py.",
+      "anchors": [["regression"], ["jpy"]] },
+    { "id": "s1-t2", "category": "task", "preservation": "meaning", "planted_in": "t4", "source": "user",
+      "text": "Open task 2: add an 'Unreleased' entry to CHANGELOG.md that mentions ticket PAY-4471.",
+      "anchors": [["PAY-4471"]] }
+  ]
+}

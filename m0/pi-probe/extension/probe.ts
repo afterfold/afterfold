@@ -16,6 +16,9 @@ const LIMIT_DEFAULT = Number(env("PROBE_TIME_LIMIT_MS", "0")); // our hard time 
 const SIGNAL_DEFAULT = env("PROBE_SIGNAL", "honor"); // honor | ignore
 const GUARD = env("PROBE_GUARD") === "1";
 const TREE_SUMMARY = env("PROBE_TREE_SUMMARY") === "1";
+// Comma-separated command prefixes; when set, other bash commands are refused. Lets a baseline
+// run give Pi the same command allow-list as Claude Code's --allowedTools (Pi has none of its own).
+const BASH_ALLOW = env("PROBE_BASH_ALLOW").split(",").map((x) => x.trim()).filter(Boolean);
 
 let logPath = env("PROBE_LOG");
 
@@ -134,6 +137,9 @@ export default function (pi: ExtensionAPI) {
   pi.on("tool_call", async (event, ctx) => {
     const cmd = event.toolName === "bash" ? String((event.input as any).command ?? "") : "";
     log("tool_call", { toolName: event.toolName, toolCallId: event.toolCallId, input: event.input, mode: ctx.mode, hasUI: ctx.hasUI });
+    if (BASH_ALLOW.length && event.toolName === "bash" && !BASH_ALLOW.some((p) => cmd.trim().startsWith(p))) {
+      return { block: true, reason: `Permission denied: only these commands are allowed in this run: ${BASH_ALLOW.join(", ")}` };
+    }
     if (!GUARD) return;
     if (cmd.includes("PROBE_BLOCK")) return { block: true, reason: "afterfold-probe REASON-BLOCK: constraint 'never run PROBE_BLOCK commands' (pinned)" };
     if (cmd.includes("PROBE_MUTATE")) {

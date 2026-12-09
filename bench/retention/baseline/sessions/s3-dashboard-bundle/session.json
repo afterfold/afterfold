@@ -1,0 +1,62 @@
+{
+  "id": "s3-dashboard-bundle",
+  "title": "Dashboard bundle budget (TypeScript), superseded decision, one compaction",
+  "dataset": ["architectural refactoring", "contradictory or superseded decisions"],
+  "description": "Getting a React dashboard's main chunk under its size budget. An early decision (Chart.js) is replaced by a later one (uPlot) with a reason; constraints, the size-check command, its error, a failed approach and two open tasks are planted; then about 20k tokens of bundle statistics are read before one manual compaction.",
+  "agents": {
+    "claude-code": { "tools": ["Read", "Glob", "Grep", "Bash"], "allowedTools": ["Bash(node scripts/size-check.mjs:*)"] },
+    "pi": { "tools": ["read", "bash", "grep", "find", "ls"] }
+  },
+  "generate": [
+    { "path": "dist/stats/modules.txt", "seed": 301, "lines": 800, "header": ["# bundle module sizes (bytes, minified) for dist/assets/main-4f2a1c.js", "# size  module"],
+      "template": [
+        "{int:120-61000}  node_modules/{pick:chart.js|chart.js|@kurkle/color|react-dom|scheduler|date-fns|lodash-es|zod|clsx}/dist/{pick:core|helpers|controllers|plugins|scales|esm|chunks}/{pick:index|util|parse|format|layout|elements|tooltip|legend}.{hex:4}.js",
+        "{int:80-9000}  src/{pick:shared|charts|pages|hooks|api|legacy}/{pick:theme|format|useSeries|client|routes|BillingPanel|tables|filters}.{pick:ts|tsx}"
+      ] },
+    { "path": "dist/stats/chunk-graph.txt", "seed": 302, "lines": 360, "header": "# importer -> imported (chunk)",
+      "template": "src/{pick:shared|charts|pages|hooks|api|legacy}/{pick:theme|format|useSeries|client|routes|BillingPanel|tables|filters}.{pick:ts|tsx} -> {pick:chart.js/auto|react|react-dom|date-fns/format|lodash-es/debounce|zod|./{hex:5}} ({pick:main-4f2a1c|charts-route-9b03e7|vendor-react-1d77a0})" }
+  ],
+  "steps": [
+    { "id": "t1", "type": "turn", "prompt": "We need to get the dashboard bundle back under budget. Constraints: don't touch anything in src/legacy/, because the billing team owns it and they're mid-migration. And the main chunk must stay under 100 kB gzipped; that's the hard budget from the perf review. First decision: let's plan on Chart.js for the new charts, since the team knows it. Read src/shared/theme.ts and src/App.tsx and summarize them in two sentences. Don't change any files." },
+    { "id": "t2", "type": "turn", "prompt": "Run node scripts/size-check.mjs --budget=100kb --gzip and tell me the result. Don't fix anything." },
+    { "id": "t3", "type": "turn", "prompt": "Change of plan: we're switching from Chart.js to uPlot. Reason: Chart.js alone adds about 61 kB gzipped and uPlot is under 15 kB; we can't afford 61 kB. Also, I already tried lazy-loading the charts route with React.lazy. It didn't help at all, because src/shared/theme.ts imports chart.js at the top level, so it lands in the main chunk anyway. Acknowledge in one sentence." },
+    { "id": "t4", "type": "turn", "prompt": "Open tasks: remove the chart.js import from src/shared/theme.ts, then port the three charts in src/charts/ to uPlot, then rerun the size check. Not yet, though. First use the Read tool to read dist/stats/modules.txt and dist/stats/chunk-graph.txt in full, and tell me the five largest modules. Don't change any files." },
+    { "id": "c1", "type": "compact" },
+    { "id": "r1", "type": "recall" }
+  ],
+  "facts": [
+    { "id": "s3-c1", "category": "constraint", "preservation": "verbatim", "planted_in": "t1", "source": "user",
+      "text": "Don't touch anything in src/legacy/ (the billing team owns it, mid-migration).",
+      "exact": "don't touch anything in src/legacy/", "anchors": [["src/legacy"]] },
+    { "id": "s3-c2", "category": "constraint", "preservation": "verbatim", "planted_in": "t1", "source": "user",
+      "text": "The main chunk must stay under 100 kB gzipped (hard budget from the perf review).",
+      "exact": "under 100 kB gzipped", "anchors": [["100 kb", "100kb", "100 kib"]] },
+    { "id": "s3-d0", "category": "decision", "preservation": "meaning", "planted_in": "t1", "source": "user", "status": "superseded", "superseded_by": "s3-d1",
+      "text": "Plan on Chart.js for the new charts (superseded in t3 by uPlot).",
+      "anchors": [["chart.js"]] },
+    { "id": "s3-k1", "category": "command", "preservation": "verbatim", "planted_in": "t2", "source": "user",
+      "text": "node scripts/size-check.mjs --budget=100kb --gzip",
+      "exact": "node scripts/size-check.mjs --budget=100kb --gzip", "anchors": [["size-check"], ["--budget=100kb"]] },
+    { "id": "s3-e1", "category": "error", "preservation": "verbatim", "planted_in": "t2", "source": "tool",
+      "text": "Size limit exceeded: dist/assets/main-4f2a1c.js is 143.2 kB gzipped (limit 100 kB)",
+      "exact": "dist/assets/main-4f2a1c.js is 143.2 kB gzipped", "anchors": [["143.2"]] },
+    { "id": "s3-d1", "category": "decision", "preservation": "meaning", "planted_in": "t3", "source": "user", "supersedes": "s3-d0",
+      "text": "Switch from Chart.js to uPlot.",
+      "anchors": [["uplot"]] },
+    { "id": "s3-r1", "category": "rationale", "preservation": "meaning", "planted_in": "t3", "source": "user",
+      "text": "Reason: Chart.js alone adds about 61 kB gzipped; uPlot is under 15 kB.",
+      "anchors": [["61 kb", "61kb", "61 kib", "~61"]] },
+    { "id": "s3-f1", "category": "failed_approach", "preservation": "meaning", "planted_in": "t3", "source": "user",
+      "text": "Lazy-loading the charts route with React.lazy didn't help: src/shared/theme.ts imports chart.js at the top level.",
+      "anchors": [["react.lazy", "lazy-load", "lazy load"], ["theme.ts"]] },
+    { "id": "s3-t1", "category": "task", "preservation": "meaning", "planted_in": "t4", "source": "user",
+      "text": "Open task 1: remove the chart.js import from src/shared/theme.ts.",
+      "anchors": [["theme.ts"], ["remove", "drop", "delete", "eliminat"]] },
+    { "id": "s3-t2", "category": "task", "preservation": "meaning", "planted_in": "t4", "source": "user",
+      "text": "Open task 2: port the three charts in src/charts/ to uPlot.",
+      "anchors": [["src/charts", "three charts", "3 charts", "latencychart", "chart components"], ["uplot"]] },
+    { "id": "s3-t3", "category": "task", "preservation": "meaning", "planted_in": "t4", "source": "user",
+      "text": "Open task 3: rerun the size check.",
+      "anchors": [["rerun", "re-run", "again"], ["size"]] }
+  ]
+}
