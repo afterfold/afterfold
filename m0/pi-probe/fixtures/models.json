@@ -1,0 +1,27 @@
+{
+  "providers": {
+    "stub": {
+      "name": "Local stub model (afterfold M0)",
+      "baseUrl": "http://127.0.0.1:__PORT__/v1",
+      "api": "openai-completions",
+      "apiKey": "local-stub-not-a-secret",
+      "compat": {
+        "supportsStore": false,
+        "supportsDeveloperRole": false,
+        "supportsReasoningEffort": false,
+        "maxTokensField": "max_tokens"
+      },
+      "models": [
+        {
+          "id": "stub-model",
+          "name": "Stub model (local, scripted)",
+          "reasoning": false,
+          "input": ["text"],
+          "cost": { "input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0 },
+          "contextWindow": 16000,
+          "maxTokens": 2000
+        }
+      ]
+    }
+  }
+}
