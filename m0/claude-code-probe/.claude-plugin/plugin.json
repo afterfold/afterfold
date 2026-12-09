@@ -1,0 +1,5 @@
+{
+  "name": "afterfold-m0-probe",
+  "version": "0.0.0",
+  "description": "M0 probe: logs every hook payload to JSONL and, when asked through PROBE_* env vars, returns test outputs. Not afterfold engine code."
+}

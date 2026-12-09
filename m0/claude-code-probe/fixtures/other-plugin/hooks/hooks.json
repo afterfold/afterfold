@@ -1,0 +1,7 @@
+{
+  "description": "Stand-in for another plugin's context injection",
+  "hooks": {
+    "PostToolUse": [ { "hooks": [ { "type": "command", "command": "cat >/dev/null; echo '{\"hookSpecificOutput\":{\"hookEventName\":\"PostToolUse\",\"additionalContext\":\"other-plugin memory note OTHERCTX-POSTTOOL\"}}'" } ] } ],
+    "SessionStart": [ { "matcher": "compact", "hooks": [ { "type": "command", "command": "cat >/dev/null; echo '{\"hookSpecificOutput\":{\"hookEventName\":\"SessionStart\",\"additionalContext\":\"other-plugin memory note OTHERCTX-SESSIONSTART\"}}'" } ] } ]
+  }
+}

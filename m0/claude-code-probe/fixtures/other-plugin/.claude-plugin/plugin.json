@@ -1,0 +1,5 @@
+{
+  "name": "m0-other-plugin",
+  "version": "0.0.0",
+  "description": "Stand-in for another plugin (for example a memory plugin) that injects context through the same hooks as afterfold."
+}
