@@ -23,8 +23,9 @@ Requires `sh`, `jq` and `perl` (all present on macOS), and `python3` for the API
 | `PROBE_PRECOMPACT_TEXT` | PreCompact prints this on stdout. |
 | `PROBE_SESSIONSTART_CONTEXT` | SessionStart with `source: compact` returns it as `additionalContext`. |
 | `PROBE_POSTTOOL_CONTEXT` | PostToolUse returns it as `additionalContext`, numbered `#1`, `#2`, ... |
-| `PROBE_PRETOOL=1` | PreToolUse returns `deny`/`allow`/`ask` when the tool input contains `PROBE_DENY`/`PROBE_ALLOW`/`PROBE_ASK`, each with a reason (`REASON-*`) and `additionalContext` (`PRECTX-*`). Other calls get context only (`PRECTX-NONE`). |
-| `PROBE_STOP_SPAWN=1` | Stop starts a detached `AFTERFOLD_CHILD=1 $PROBE_CLAUDE_BIN -p ... --model ${PROBE_CHILD_MODEL:-haiku} --output-format json --plugin-dir <probe>` and returns at once. `PROBE_CHILD_LEAN=1` adds `--tools "" --strict-mcp-config --json-schema <schema>`. |
+| `PROBE_POSTTOOL_PAD_TO=<n>` | Pads that context to exactly `n` characters (ending in `LONGCTX-END`), to test the 10,000-character limit. |
+| `PROBE_PRETOOL=1` | PreToolUse returns `deny`/`allow`/`ask`/`defer` when the tool input contains `PROBE_DENY`/`PROBE_ALLOW`/`PROBE_ASK`/`PROBE_DEFER`, each with a reason (`REASON-*`) and `additionalContext` (`PRECTX-*`). Other calls get context only (`PRECTX-NONE`). |
+| `PROBE_STOP_SPAWN=1` | Stop starts a detached `AFTERFOLD_CHILD=1 $PROBE_CLAUDE_BIN -p ... --model ${PROBE_CHILD_MODEL:-haiku} --output-format json --plugin-dir <probe>` and returns at once. Add-ons: `PROBE_CHILD_LEAN=1` (`--tools "" --strict-mcp-config --json-schema <schema>`), `PROBE_CHILD_NO_PERSIST=1` (`--no-session-persistence`), `PROBE_CHILD_SYSTEM_PROMPT=1` (a one-line `--system-prompt`), `PROBE_CHILD_SCRUB_ENV=1` (clear the parent's `CLAUDECODE`/`CLAUDE_CODE_*`/... variables, keeping `CLAUDE_CONFIG_DIR`). |
 
 With `AFTERFOLD_CHILD=1` set, the hook still logs (that is how M0 checks the child saw the flag) but prints and spawns nothing, like the recursion guard in spec section 26.4.
 
@@ -61,6 +62,10 @@ B=$(command -v claude)   # or any other Claude Code binary to compare
 
 4. PreToolUse (question 6): `PROBE_PRETOOL=1 ./run.sh "$B" -p '<run: echo PROBE_DENY one; touch probe-allow.PROBE_ALLOW.txt; echo PROBE_ASK three; touch control-no-hook.txt; echo plain five, one at a time>' --model haiku --allowedTools 'Bash(echo:*)' --output-format json`. Check `permission_denials`, which files exist, and the tool results in `api-tap.jsonl`.
 
-An interactive run (needed for the TUI data point) can be driven with `expect`. Pre-set `hasCompletedOnboarding` and the project's `hasTrustDialogAccepted` in `$PROBE_SCRATCH/claude-config/.claude.json`, and keep `DISABLE_AUTOUPDATER=1` set.
+5. Auto-compaction: put a large file in the project (about 80 KB of numbered lines is enough), then run `CLAUDE_CODE_AUTO_COMPACT_WINDOW=100000 ./run.sh "$B" -p 'Read big.txt (the whole file). Then run `echo after-read`. Then reply DONE.' ...` with the compaction switches from step 1. 100,000 is the smallest window Claude Code accepts. Add `--debug-file <path>` to see Claude Code's own `autocompact:` decisions.
+
+An interactive run (needed for the TUI data point) can be driven with `expect`. Pre-set `hasCompletedOnboarding` and the project's `hasTrustDialogAccepted` in `$PROBE_SCRATCH/claude-config/.claude.json`, and keep `DISABLE_AUTOUPDATER=1` set: an interactive run without it installs a newer Claude Code under `~/.local`.
+
+Record each run's Claude Code version from the `version` field in its transcript, not from the binary path: the desktop app updates its bundled binary in place.
 
 The logs contain local paths and, in `api-tap.jsonl`, the full request bodies (system prompt, account context). Keep them out of the repository; the findings doc quotes trimmed excerpts.

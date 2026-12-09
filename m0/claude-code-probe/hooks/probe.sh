@@ -13,12 +13,16 @@
 #   PROBE_PRECOMPACT_TEXT       PreCompact prints this text on stdout.
 #   PROBE_SESSIONSTART_CONTEXT  SessionStart(source=compact) returns it as additionalContext.
 #   PROBE_POSTTOOL_CONTEXT      PostToolUse returns it as additionalContext ("#<n>" appended).
-#   PROBE_PRETOOL=1             PreToolUse returns allow/deny/ask when the tool input
-#                               contains PROBE_ALLOW / PROBE_DENY / PROBE_ASK, each with a
-#                               reason and additionalContext; other calls get context only.
+#   PROBE_POSTTOOL_PAD_TO=<n>   ...padded to exactly n characters (size-limit test).
+#   PROBE_PRETOOL=1             PreToolUse returns allow/deny/ask/defer when the tool input
+#                               contains PROBE_ALLOW / PROBE_DENY / PROBE_ASK / PROBE_DEFER,
+#                               each with a reason and additionalContext; other calls get
+#                               context only.
 #   PROBE_STOP_SPAWN=1          Stop starts a detached headless child:
 #                               AFTERFOLD_CHILD=1 $PROBE_CLAUDE_BIN -p ... --model $PROBE_CHILD_MODEL
-#                               --output-format json --plugin-dir $CLAUDE_PLUGIN_ROOT $PROBE_CHILD_FLAGS
+#                               --output-format json --plugin-dir $CLAUDE_PLUGIN_ROOT
+#                               Add-ons: PROBE_CHILD_LEAN, PROBE_CHILD_NO_PERSIST,
+#                               PROBE_CHILD_SYSTEM_PROMPT, PROBE_CHILD_SCRUB_ENV (=1 each).
 #
 # Recursion guard (spec 26.4): when AFTERFOLD_CHILD=1 the hook still logs (so M0 can
 # see that the child's hooks received the flag) but prints nothing and spawns nothing.
@@ -51,7 +55,12 @@ if [ "${AFTERFOLD_CHILD-}" != "1" ]; then
       if [ -n "${PROBE_POSTTOOL_CONTEXT-}" ]; then
         c=$(grep -c '"event":"PostToolUse"' "$log" 2>/dev/null)
         n=$(( ${c:-0} + 1 ))
-        response=$(jq -nc --arg c "$PROBE_POSTTOOL_CONTEXT #$n" \
+        text="$PROBE_POSTTOOL_CONTEXT #$n"
+        # PROBE_POSTTOOL_PAD_TO=<n>: pad the text to n characters with numbered filler, ending in LONGCTX-END.
+        if [ -n "${PROBE_POSTTOOL_PAD_TO-}" ]; then
+          text=$(perl -e '($t,$n)=@ARGV; $t.=" "; $i=0; while (length($t) < $n-12) { $t .= sprintf("f%05d ", $i++) } print substr($t,0,$n-12)." LONGCTX-END"' "$text" "$PROBE_POSTTOOL_PAD_TO")
+        fi
+        response=$(jq -nc --arg c "$text" \
           '{hookSpecificOutput: {hookEventName: "PostToolUse", additionalContext: $c}}')
       fi
       ;;
@@ -63,6 +72,7 @@ if [ "${AFTERFOLD_CHILD-}" != "1" ]; then
           *PROBE_DENY*) decision=deny ;;
           *PROBE_ALLOW*) decision=allow ;;
           *PROBE_ASK*) decision=ask ;;
+          *PROBE_DEFER*) decision=defer ;;
         esac
         if [ -n "$decision" ]; then
           response=$(jq -nc --arg d "$decision" '{hookSpecificOutput: {
@@ -89,10 +99,23 @@ if [ "${AFTERFOLD_CHILD-}" != "1" ]; then
           set -- "$@" --tools "" --strict-mcp-config --json-schema \
             '{"type":"object","properties":{"items":{"type":"array","items":{"type":"object","properties":{"kind":{"type":"string","enum":["constraint","command","decision"]},"text":{"type":"string"}},"required":["kind","text"]}}},"required":["items"]}'
         fi
+        if [ "${PROBE_CHILD_NO_PERSIST-}" = "1" ]; then set -- "$@" --no-session-persistence; fi
+        if [ "${PROBE_CHILD_SYSTEM_PROMPT-}" = "1" ]; then
+          set -- "$@" --system-prompt "You classify coding-session events. Reply with JSON only."
+        fi
+        # Optionally drop the parent's Claude Code session variables (keep config dir and base URL).
+        set -- env AFTERFOLD_CHILD=1 "$bin" "$@"
+        if [ "${PROBE_CHILD_SCRUB_ENV-}" = "1" ]; then
+          for name in $(env | cut -d= -f1 | grep -E '^(CLAUDECODE|CLAUDE_CODE_[A-Z_]*|CLAUDE_AGENT_SDK_[A-Z_]*|CLAUDE_PID|CLAUDE_ENV_FILE|CLAUDE_PROJECT_DIR|CLAUDE_PLUGIN_[A-Z_]*|CLAUDE_EFFORT)$'); do
+            set -- -u "$name" "$@"
+          done
+          set -- env "$@"
+          # "env -u A -u B env AFTERFOLD_CHILD=1 bin ..." : the first env removes, the second sets.
+        fi
         # Detach: new session via setsid, all fds redirected, backgrounded. The hook returns at once.
         perl -MPOSIX -e 'POSIX::setsid(); exec @ARGV or die "exec: $!"' -- \
-          env AFTERFOLD_CHILD=1 "$bin" "$@" </dev/null >"$out" 2>"$out.err" &
-        note="spawned child pid $! -> $out (bin=$bin model=$model lean=${PROBE_CHILD_LEAN-0})"
+          "$@" </dev/null >"$out" 2>"$out.err" &
+        note="spawned child pid $! -> $out (bin=$bin model=$model lean=${PROBE_CHILD_LEAN-0} no_persist=${PROBE_CHILD_NO_PERSIST-0} scrub=${PROBE_CHILD_SCRUB_ENV-0} sysprompt=${PROBE_CHILD_SYSTEM_PROMPT-0})"
       fi
       ;;
   esac
